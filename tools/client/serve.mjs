@@ -24,7 +24,11 @@ export async function startWorldHost({
   rift = false,
   riftMainUrl,
   catalog,
-  nativeBinary = path.join(root, 'build/world/native/world_host'),
+  nativeBinary = path.join(
+    root,
+    'build/world/native',
+    process.platform === 'win32' ? 'world_host.exe' : 'world_host',
+  ),
   database = path.join(root, 'data/local/guests.sqlite'),
   discovery = 'normal',
   transport,
@@ -120,9 +124,9 @@ export async function startWorldHost({
         '/world/accounts/verify',
         '/world/accounts/reset-password',
         '/world/accounts/chat-preferences',
-        '/world/accounts/guild-ui',
         '/world/accounts/preferences',
         '/world/accounts/talent-presets',
+        '/world/accounts/role',
       ].includes(route);
     const adminWrite =
       !staticOnly &&
@@ -224,11 +228,18 @@ export async function startWorldHost({
       }
       let body = await resourceBody(route, resource, adapted);
       if (resource.contentType.startsWith('text/html')) {
+        let requestOrigin;
+        try {
+          if (request.headers.host) requestOrigin = new URL(`http://${request.headers.host}`).origin;
+        } catch {
+          requestOrigin = undefined;
+        }
         body = renderPage(body, {
           route,
           adapted,
           cdn: useOriginAssets(request) ? undefined : cdn,
           resources,
+          origin: requestOrigin || new URL(url).origin,
         });
       }
       response.writeHead(200, {
@@ -338,10 +349,15 @@ export async function startWorldHost({
   }
   try {
     if (!staticOnly) {
+      const relativeDb = path.relative(root, database);
+      const nativeDatabase =
+        relativeDb && !relativeDb.startsWith('..') && !path.isAbsolute(relativeDb)
+          ? relativeDb
+          : database;
       const spawnArgs = [
         '--port',
         '0',
-        ...(rift ? ['--rift'] : ['--database', database]),
+        ...(rift ? ['--rift'] : ['--database', nativeDatabase]),
         ...(catalog === undefined ? [] : ['--catalog', catalog]),
         '--origin',
         backendOrigin,
@@ -356,6 +372,7 @@ export async function startWorldHost({
         ...(tickPublishPipeline === undefined ? [] : ['--tick-publish-pipeline', tickPublishPipeline]),
       ];
       const spawnOptions = {
+        cwd: root,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...process.env, ...(riftMainUrl === undefined ? {} : { WORLD_RIFT_MAIN_URL: riftMainUrl }) },
       };
@@ -368,7 +385,7 @@ export async function startWorldHost({
           proc.once('error', resolve);
         });
         return new Promise((resolve, reject) => {
-          const timeout = setTimeout(() => reject(new Error('Native host startup timeout')), 10000);
+          const timeout = setTimeout(() => reject(new Error('Native host startup timeout')), 30000);
           const fail = (error) => {
             clearTimeout(timeout);
             reject(error);

@@ -145,6 +145,9 @@ endif()
 # no /world/test/* handler exists in the binary at all.
 add_executable(world_host server/net/host.cpp server/net/dev_routes_disabled.cpp)
 target_link_libraries(world_host PRIVATE world_server world_boost_headers)
+if(WIN32)
+  target_link_libraries(world_host PRIVATE ws2_32 mswsock)
+endif()
 
 # world_host_dev: the same host plus the development routes. This is the only
 # binary that may step, disconnect or force a projection.
@@ -153,6 +156,9 @@ add_executable(
 )
 target_compile_definitions(world_host_dev PRIVATE WORLD_DEVELOPMENT=1)
 target_link_libraries(world_host_dev PRIVATE world_server world_boost_headers)
+if(WIN32)
+  target_link_libraries(world_host_dev PRIVATE ws2_32 mswsock)
+endif()
 
 option(WORLD_BUILD_BENCHMARKS "Build the native world performance benchmark" OFF)
 if(WORLD_BUILD_BENCHMARKS)

@@ -368,11 +368,16 @@ void WorldInstance::update_spawn_areas() {
         const bool area_allows_eternal = natural_spawn_area_allows_eternal(area);
         const bool has_eternal_data = definition &&
             definition->rarities[Rarity::eternal].has_value();
-        const bool roll_for_eternal = *selected_rarity == Rarity::super &&
-            has_eternal_data && area_allows_eternal;
+        const bool area_allows_unique = natural_spawn_area_allows_unique(area);
+        const bool has_unique_data = definition &&
+            definition->rarities[Rarity::unique].has_value();
+        const bool roll_for_promotion = *selected_rarity == Rarity::super &&
+            ((has_eternal_data && area_allows_eternal) ||
+             (has_unique_data && area_allows_unique));
         const auto spawn_rarity = resolve_natural_spawn_rarity(
             *selected_rarity, has_eternal_data, area_allows_eternal,
-            roll_for_eternal ? rng_.unit(core::RngStream::ecology) : 1.0);
+            roll_for_promotion ? rng_.unit(core::RngStream::ecology) : 1.0,
+            has_unique_data, area_allows_unique);
         const auto rarity = spawn_rarity.rarity;
         const double radius = definition
                                   ? sample_mob_radius(choice->kind, rarity)

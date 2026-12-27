@@ -318,9 +318,9 @@ struct Host {
           std::rethrow_exception(batch[i].error);
         }
         connection->deliver(std::move(batch[i].result));
-      } catch (const std::exception& error) {
+      } catch (const std::exception&) {
         ++projection_failures;
-        connection->deliver({{}, true, std::string("World projection failed: ") + error.what()});
+        connection->deliver({{}, true, "World projection failed"});
       }
     }
     const auto publish_end = std::chrono::steady_clock::now();
@@ -912,24 +912,15 @@ void Connection::dispatch_request(std::chrono::steady_clock::time_point retry_un
     }
     return;
   }
-  if (path == "/world/accounts/guild-ui") {
-    try {
-      auto result = florr::net::handle_guild_ui_request(
-          method, authorization, type, request.body(), self->host.guests, self->host.sessions);
-      self->respond(result.status, std::move(result.body));
-    } catch (const std::exception&) {
-      self->respond(503, "{\"error\":\"guild-ui-unavailable\"}");
-    }
-    return;
-  }
   const bool chat_preferences_route = path == "/world/accounts/chat-preferences";
   const bool preferences_route = path == "/world/accounts/preferences";
   const bool talent_presets_route = path == "/world/accounts/talent-presets";
+  const bool role_route = path == "/world/accounts/role";
   const bool bug_route = florr::net::is_bug_route(target);
   const bool admin_route = florr::net::is_admin_route(target);
   std::unique_lock<std::mutex> admission;
   if ((bug_route || admin_route || chat_preferences_route || preferences_route ||
-       talent_presets_route) &&
+       talent_presets_route || role_route) &&
       method != "GET" && method != "HEAD") {
     // Preserve the previous writer timeout without sleeping on the I/O loop.
     try {
@@ -951,6 +942,16 @@ void Connection::dispatch_request(std::chrono::steady_clock::time_point retry_un
       });
       return;
     }
+  }
+  if (role_route) {
+    try {
+      auto result = florr::net::handle_role_request(
+          method, authorization, type, request.body(), self->host.guests);
+      self->respond(result.status, std::move(result.body));
+    } catch (const std::exception&) {
+      self->respond(503, "{\"error\":\"role-unavailable\"}");
+    }
+    return;
   }
   if (chat_preferences_route) {
     try {

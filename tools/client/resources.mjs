@@ -5,27 +5,32 @@ import { installCdnFallback } from './cdn-fallback.mjs';
 
 export const SERVER_GUIDE_TITLE = '服务器指引';
 export const SERVER_GUIDE_AUTO_CLOSE_SECONDS = 20;
-export const SERVER_GUIDE_ITEMS = [
-  { label: '游戏主页', href: 'https://florr.acombcom.cn/' },
-  { label: '注册或登录', href: 'https://florr.acombcom.cn/register' },
-  { label: 'Rift 模式（定时开启）', href: 'http://103.91.210.16:8490/' },
-  { label: 'Wave 模式', href: 'http://103.91.210.16:8481/' },
-  { label: '反馈 Bug', href: 'https://florr.acombcom.cn/report-bug' },
-  { label: 'Unique 冷却', href: 'https://florr.acombcom.cn/unique' },
-  { label: 'Super+ 怪物位置', href: 'https://florr.acombcom.cn/mobs' },
+export const SERVER_GUIDE_DEFAULT_ORIGIN = 'http://localhost:8490';
+export const SERVER_GUIDE_ROUTES = [
+  { label: '游戏主页', path: '/' },
+  { label: '注册或登录', path: '/register' },
+  { label: '管理页面', path: '/admin' },
+  { label: '反馈 Bug', path: '/report-bug' },
+  { label: 'Unique 冷却', path: '/unique' },
+  { label: 'Super+ 怪物位置', path: '/mobs' },
   { label: '本游戏为 florr.io 复刻，完全开源于 https://github.com/xcx0902/florrio-world' },
 ];
+export const SERVER_GUIDE_ITEMS = SERVER_GUIDE_ROUTES.map((item) =>
+  item.path ? { label: item.label, href: `${SERVER_GUIDE_DEFAULT_ORIGIN}${item.path}` } : item,
+);
 
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[character]);
 
-function renderServerGuideModal() {
-  const entries = SERVER_GUIDE_ITEMS.map(({ label, href }) =>
-    `<li class="server-guide-item"><span>${escapeHtml(label)}</span>${href
-      ? `<a href="${escapeHtml(href)}">${escapeHtml(href)}</a>`
-      : ''}</li>`,
-  ).join('\n');
+function renderServerGuideModal(origin = SERVER_GUIDE_DEFAULT_ORIGIN) {
+  const base = String(origin || SERVER_GUIDE_DEFAULT_ORIGIN).replace(/\/$/, '');
+  const entries = SERVER_GUIDE_ROUTES.map(({ label, path: routePath }) => {
+    const href = routePath ? `${base}${routePath}` : undefined;
+    return `<li class="server-guide-item"><span>${escapeHtml(label)}</span>${href
+      ? `<a href="${escapeHtml(href)}" data-guide-path="${escapeHtml(routePath)}">${escapeHtml(href)}</a>`
+      : ''}</li>`;
+  }).join('\n');
   return `
     <style data-server-guide>
       #server-guide-overlay { position:fixed; inset:0; z-index:2147483647; display:flex; align-items:center; justify-content:center; padding:clamp(12px,3vw,24px); background:radial-gradient(circle at 50% 8%,rgba(91,186,255,.16),transparent 38%),rgba(1,9,26,.72); backdrop-filter:blur(7px) saturate(125%); -webkit-backdrop-filter:blur(7px) saturate(125%); box-sizing:border-box; font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
@@ -70,6 +75,16 @@ function renderServerGuideModal() {
         const closeButton = document.getElementById('server-guide-close');
         const countdown = document.getElementById('server-guide-countdown');
         if (!overlay || !closeButton || !countdown) return;
+        if (typeof window !== 'undefined' && window.location && window.location.origin &&
+            window.location.origin !== 'null' && typeof overlay.querySelectorAll === 'function') {
+          const rawOrigin = window.location.origin;
+          const currentOrigin = rawOrigin.endsWith('/') ? rawOrigin.slice(0, -1) : rawOrigin;
+          for (const link of overlay.querySelectorAll('a[data-guide-path]')) {
+            const target = currentOrigin + link.getAttribute('data-guide-path');
+            link.href = target;
+            link.textContent = target;
+          }
+        }
         let remaining = ${SERVER_GUIDE_AUTO_CLOSE_SECONDS};
         let timer = setInterval(() => {
           remaining -= 1;
@@ -81,6 +96,108 @@ function renderServerGuideModal() {
           overlay.remove();
         }
         closeButton.addEventListener('click', close);
+      })();
+    </script>`;
+}
+
+function renderRoleToggleBar() {
+  return `
+    <style data-role-bar>
+      #local-role-bar { position:fixed; top:10px; right:12px; z-index:2147483640; display:inline-flex; align-items:center; gap:6px; padding:5px 8px; border:1px solid rgba(255,255,255,.28); border-radius:999px; background:rgba(8,22,42,.78); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); color:#fff; font:600 12px/1 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; box-shadow:0 4px 16px rgba(0,0,0,.35); user-select:none; }
+      #local-role-bar.collapsed .role-expanded { display:none; }
+      #local-role-dot { width:8px; height:8px; border-radius:50%; background:#ffd25a; box-shadow:0 0 8px rgba(255,210,90,.85); flex:none; }
+      #local-role-bar[data-role="player"] #local-role-dot { background:#8ec5ff; box-shadow:0 0 8px rgba(142,197,255,.75); }
+      #local-role-label { white-space:nowrap; color:#fff; }
+      #local-role-toggle, #local-role-collapse { appearance:none; border:1px solid rgba(255,255,255,.32); border-radius:999px; background:rgba(255,255,255,.14); color:#fff; padding:4px 9px; font:600 12px/1 inherit; cursor:pointer; transition:background .15s ease; }
+      #local-role-toggle:hover, #local-role-collapse:hover { background:rgba(255,255,255,.26); }
+      #local-role-toggle:disabled { opacity:.55; cursor:default; }
+      #local-role-admin-link { color:#ffe082; text-decoration:none; padding:4px 8px; border-radius:999px; border:1px solid rgba(255,224,130,.4); background:rgba(255,210,90,.14); white-space:nowrap; }
+      #local-role-admin-link:hover { background:rgba(255,210,90,.28); color:#fff; }
+      #local-role-bar[data-role="player"] #local-role-admin-link { display:none; }
+      #local-role-collapse { padding:4px 7px; }
+    </style>
+    <div id="local-role-bar" data-role="admin">
+      <span id="local-role-dot"></span>
+      <span id="local-role-label">管理员</span>
+      <button id="local-role-toggle" class="role-expanded" type="button">切换为玩家</button>
+      <a id="local-role-admin-link" class="role-expanded" href="/admin" target="_blank" rel="noopener">管理后台</a>
+      <button id="local-role-collapse" type="button" title="折叠/展开权限栏">−</button>
+    </div>
+    <script data-role-bar>
+      (() => {
+        if (typeof window === 'undefined' || typeof document === 'undefined') return;
+        const bar = document.getElementById('local-role-bar');
+        const label = document.getElementById('local-role-label');
+        const toggle = document.getElementById('local-role-toggle');
+        const collapse = document.getElementById('local-role-collapse');
+        if (!bar || !label || !toggle || !collapse) return;
+        let isAdmin = true;
+        let syncedToken = '';
+        let busy = false;
+        const getToken = () => {
+          try { return localStorage.getItem('cp6_player_id') || ''; } catch { return ''; }
+        };
+        const render = (hasToken) => {
+          bar.setAttribute('data-role', isAdmin ? 'admin' : 'player');
+          label.textContent = hasToken ? (isAdmin ? '管理员' : '玩家') : '默认管理员';
+          toggle.textContent = isAdmin ? '切换为玩家' : '切换为管理员';
+          toggle.disabled = busy || !hasToken;
+          toggle.title = hasToken ? '一键切换管理员/普通玩家权限' : '点击开始游戏生成账号后即可切换';
+        };
+        const sync = async () => {
+          const token = getToken();
+          if (!token) { render(false); return; }
+          if (token === syncedToken) return;
+          try {
+            const resp = await fetch('/world/accounts/role', {
+              headers: { Authorization: 'Bearer ' + token },
+              cache: 'no-store',
+            });
+            if (resp.ok) {
+              const data = await resp.json();
+              isAdmin = Boolean(data.isAdmin);
+              syncedToken = token;
+              render(true);
+            } else {
+              render(false);
+            }
+          } catch {
+            render(false);
+          }
+        };
+        toggle.addEventListener('click', async () => {
+          const token = getToken();
+          if (!token || busy) return;
+          busy = true;
+          render(true);
+          try {
+            const resp = await fetch('/world/accounts/role', {
+              method: 'POST',
+              headers: {
+                Authorization: 'Bearer ' + token,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ isAdmin: !isAdmin }),
+            });
+            if (resp.ok) {
+              const data = await resp.json();
+              isAdmin = Boolean(data.isAdmin);
+              syncedToken = token;
+            }
+          } finally {
+            busy = false;
+            render(Boolean(getToken()));
+          }
+        });
+        collapse.addEventListener('click', () => {
+          const collapsed = bar.classList.toggle('collapsed');
+          collapse.textContent = collapsed ? '+' : '−';
+        });
+        render(Boolean(getToken()));
+        void sync();
+        setInterval(() => {
+          if (getToken() !== syncedToken) void sync();
+        }, 1500);
       })();
     </script>`;
 }
@@ -186,7 +303,7 @@ export function normalizeCdnPrefix(value) {
   return url.href.endsWith('/') ? url.href : url.href + '/';
 }
 
-export function renderPage(body, { route, adapted, cdn, resources }) {
+export function renderPage(body, { route, adapted, cdn, resources, origin }) {
   let html = body.toString();
   const homeRoute = route === '/' || route === '/index.html';
   if (homeRoute && adapted) {
@@ -196,7 +313,7 @@ export function renderPage(body, { route, adapted, cdn, resources }) {
     );
   }
   if (homeRoute) {
-    html = html.replace('</body>', `${renderServerGuideModal()}\n</body>`);
+    html = html.replace('</body>', `${renderRoleToggleBar()}\n${renderServerGuideModal(origin)}\n</body>`);
   }
   if (cdn) {
     // Rewrite only public assets, leaving navigation and /world/ APIs on the page origin.

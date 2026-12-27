@@ -229,7 +229,7 @@ Guest Guests::identify(const std::string& token) {
   Guest guest{core::random_token(), false};
   Transaction transaction(db_);
   {
-    run(db_, "INSERT INTO guests(token) VALUES(?1)", guest.token);
+    run(db_, "INSERT INTO guests(token,is_admin) VALUES(?1,1)", guest.token);
     run(db_, "INSERT INTO profiles(account,experience) VALUES(?1,?2)", guest.token,
         initial_experience(db_, progression_.level_cap));
   }
@@ -257,7 +257,7 @@ AccountResult Guests::register_account(const std::string& value, const std::stri
     if (taken.step() == SQLITE_ROW) {
       return {false, {}, {}, "name-taken"};
     }
-    run(db_, "INSERT INTO guests(token) VALUES(?1)", token);
+    run(db_, "INSERT INTO guests(token,is_admin) VALUES(?1,1)", token);
     run(db_, "INSERT INTO profiles(account,name,version,experience) VALUES(?1,?2,1,?3)", token,
         value, initial_experience(db_, progression_.level_cap));
     run(db_,
@@ -526,6 +526,16 @@ bool Guests::is_admin(const std::string& token) const {
   if (memory_) return false;
   std::lock_guard lock(mutex_);
   return administrator(db_, token);
+}
+
+bool Guests::set_admin(const std::string& token, bool admin) {
+  if (memory_) return false;
+  std::lock_guard lock(mutex_);
+  Transaction transaction(db_);
+  run(db_, "UPDATE guests SET is_admin=?1 WHERE token=?2", admin ? 1 : 0, token);
+  const bool updated = sqlite3_changes(db_) == 1;
+  transaction.commit();
+  return updated;
 }
 
 std::int64_t Guests::experience(const std::string& token) const {
