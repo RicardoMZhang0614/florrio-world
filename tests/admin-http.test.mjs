@@ -172,6 +172,7 @@ test(
         allowGuests: true,
         cancelMarkConfinement: false,
         baseDropMultiplier: 1,
+        experienceMultiplier: 1,
         superSpawnCooldownSeconds: 900,
         superSpawnCooldowns: [],
         areaPerMob: 1000000,
@@ -203,6 +204,7 @@ test(
               allowGuests: false,
               cancelMarkConfinement: true,
               baseDropMultiplier: 5,
+              experienceMultiplier: 12,
               superSpawnCooldownSeconds: 600,
               areaPerMob: 2000000,
               areaPerMobOverrides: [{ map: 'garden', areaPerMob: 1500000 }],
@@ -223,7 +225,8 @@ test(
       const settings = await (await request('settings')).json();
       assert.deepEqual(settings, {
         ...initialSettings,
-        version: '1', allowGuests: false, baseDropMultiplier: 5, squadLevelLimit: 7, initialLevel: 2,
+        version: '1', allowGuests: false, baseDropMultiplier: 5, experienceMultiplier: 12,
+        squadLevelLimit: 7, initialLevel: 2,
         dailyLoginStars: 777,
         shopRarityCounts: [0, 0, 2, 8],
         shopRefreshSeconds: 600,
@@ -288,6 +291,9 @@ test(
         { version: '9223372036854775807', allowGuests: true },
         ...[undefined, null, false, '2', 0, -1, 1.5, 4294967296, 1e100, [], {}].map(
           (baseDropMultiplier) => ({ ...settings, allowGuests: true, baseDropMultiplier }),
+        ),
+        ...[null, false, '2', 0, -1, 1.5, 10001, 4294967296, [], {}].map(
+          (experienceMultiplier) => ({ ...settings, experienceMultiplier }),
         ),
         ...[null, false, '2', -1, 320, 1.5, 4294967296, 1e100, [], {}].map(
           (squadLevelLimit) => ({ ...settings, squadLevelLimit }),

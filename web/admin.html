@@ -619,6 +619,20 @@
                       required
                     />
                   </div>
+                  <div class="level-row">
+                    <label for="experience-multiplier">全局经验倍率</label>
+                    <input
+                      id="experience-multiplier"
+                      type="number"
+                      min="1"
+                      max="10000"
+                      step="1"
+                      value="1"
+                      required
+                      aria-describedby="experience-multiplier-description"
+                    />
+                  </div>
+                  <p id="experience-multiplier-description" class="muted">同时作用于打怪经验与水晶房吸收经验（200 级起高阶怪与水晶房已自带按本级经验百分比缩放）。</p>
                   <label class="checkbox guest-setting">
                     <input id="cancel-mark-confinement" type="checkbox" aria-describedby="mark-confinement-description" />是否取消 Mark 禁足
                   </label>

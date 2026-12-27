@@ -48,6 +48,7 @@ const errors = {
   'invalid-notice': '通知须为 1 至 512 字节的有效文本，不能只含空白或包含控制字符。',
   'invalid-color': '请填写 #RRGGBB 格式的颜色。',
   'invalid-drop-multiplier': '掉落基础倍率须为至少 1 的整数。',
+  'invalid-experience-multiplier': '全局经验倍率须为 1 至 10000 之间的整数。',
   'invalid-super-spawn-cooldown': 'Super 自然生成冷却须为 0 至 4294967295 之间的整数。',
   'invalid-area-per-mob': '怪物面积基准须为 1 至 4294967295 之间的整数，请检查各地图设置。',
   'invalid-reward-pool': '奖励花瓣集合包含重复项或无效花瓣。',
@@ -459,6 +460,7 @@ function hasDirtyChanges(kind) {
       $('allow-guests').checked !== s.allowGuests ||
       $('cancel-mark-confinement').checked !== s.cancelMarkConfinement ||
       Number($('base-drop-multiplier').value) !== s.baseDropMultiplier ||
+      Number($('experience-multiplier').value) !== (s.experienceMultiplier ?? 1) ||
       $('daily-login-stars').valueAsNumber !== s.dailyLoginStars ||
       $('shop-refresh-seconds').valueAsNumber !== s.shopRefreshSeconds ||
       shopCounts().some((count, i) => count !== s.shopRarityCounts[i]) ||
@@ -1551,6 +1553,7 @@ async function loadSettings() {
     $('allow-guests').checked = state.settings.allowGuests;
     $('cancel-mark-confinement').checked = state.settings.cancelMarkConfinement;
     $('base-drop-multiplier').value = state.settings.baseDropMultiplier;
+    $('experience-multiplier').value = state.settings.experienceMultiplier ?? 1;
     renderSuperCooldowns(state.settings);
     renderSpawnAreas(state.settings);
     $('initial-level').value = state.settings.initialLevel;
@@ -1957,6 +1960,7 @@ $('settings-form').addEventListener('submit', async (event) => {
         allowGuests: $('allow-guests').checked,
         cancelMarkConfinement: $('cancel-mark-confinement').checked,
         baseDropMultiplier: Number($('base-drop-multiplier').value),
+        experienceMultiplier: Number($('experience-multiplier').value),
         dailyLoginStars: $('daily-login-stars').valueAsNumber,
         shopRarityCounts: shopCounts(),
         shopRefreshSeconds: $('shop-refresh-seconds').valueAsNumber,
@@ -2692,6 +2696,7 @@ $('reload-settings').addEventListener('click', loadSettings);
 $('allow-guests').addEventListener('change', () => dirty('settings'));
 $('cancel-mark-confinement').addEventListener('change', () => dirty('settings'));
 $('base-drop-multiplier').addEventListener('input', () => dirty('settings'));
+$('experience-multiplier').addEventListener('input', () => dirty('settings'));
 $('super-spawn-cooldown').addEventListener('input', () => dirty('settings'));
 $('area-per-mob').addEventListener('input', () => dirty('settings'));
 $('initial-level').addEventListener('input', () => dirty('settings'));

@@ -136,6 +136,7 @@ struct WorldSettings {
   std::uint64_t version{};
   bool allow_guests{true};
   std::uint32_t base_drop_multiplier{1};
+  std::uint32_t experience_multiplier{1};
   std::vector<InventoryEntry> bug_reward_pool;
   std::uint32_t squad_level_limit{limits::default_squad_level_limit};
   std::uint32_t initial_level{};
@@ -347,7 +348,7 @@ struct DefeatReward {
   std::string token, key;
   std::uint32_t type;
   std::uint8_t rarity;
-  std::uint32_t experience;
+  std::uint64_t experience;
 };
 
 struct PickupResult {
@@ -545,7 +546,8 @@ class Guests {
       std::optional<bool> cancel_mark_confinement = std::nullopt,
       const std::optional<std::map<std::uint32_t, std::uint32_t>>& unique_fixed_cooldowns =
           std::nullopt,
-      const std::optional<ShopSettings>& shop = std::nullopt);
+      const std::optional<ShopSettings>& shop = std::nullopt,
+      std::optional<std::int64_t> experience_multiplier = std::nullopt);
   [[nodiscard]] std::vector<PublicUnique> public_uniques() const;
   AdminResult admin_update_unique(const std::string& actor, std::int64_t type,
                                   std::uint64_t forge_count, std::int64_t ready_at_ms,
@@ -618,7 +620,7 @@ class Guests {
   [[nodiscard]] std::vector<InventoryEntry> administrative_inventory(
       const std::string& token) const;
   void record_mob_defeat(const std::string& token, const std::string& key, std::uint32_t type,
-                         std::uint8_t rarity, std::uint32_t experience);
+                         std::uint8_t rarity, std::uint64_t experience);
   [[nodiscard]] std::vector<MobDefeatCount> mob_defeats(const std::string& token) const;
   [[nodiscard]] bool profile_changes(const std::string& token, std::uint64_t from,
                                      std::uint64_t through, std::vector<ProfileChange>& out) const;

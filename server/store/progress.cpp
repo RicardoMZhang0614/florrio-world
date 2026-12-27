@@ -1,8 +1,9 @@
 #include "store/guests.hpp"
 #include "store/transient.hpp"
 
-#include "core/id.hpp"
 #include "core/clock.hpp"
+#include "core/experience_rules.hpp"
+#include "core/id.hpp"
 #include "store/account_queries.hpp"
 #include "store/operations.hpp"
 #include "store/sqlite.hpp"
@@ -177,7 +178,7 @@ std::vector<InventoryEntry> Guests::administrative_inventory(const std::string& 
   return result;
 }
 void Guests::record_mob_defeat(const std::string& token, const std::string& key, std::uint32_t type,
-                               std::uint8_t rarity, std::uint32_t experience) {
+                               std::uint8_t rarity, std::uint64_t experience) {
   const DefeatReward reward{token, key, type, rarity, experience};
   record_mob_defeats({&reward, 1});
 }
@@ -197,13 +198,23 @@ void Guests::record_mob_defeats(std::span<const DefeatReward> rewards) {
       auto& count = account->defeats[{type, rarity}];
       const auto increment = count != std::numeric_limits<std::uint32_t>::max() ? 1 : 0;
       count += increment;
-      account->score = std::min(account->score, limits::maximum_experience - experience) + experience;
+      const auto gain = static_cast<std::int64_t>(std::min<std::uint64_t>(
+          experience, static_cast<std::uint64_t>(limits::maximum_experience)));
+      account->score = std::min(account->score, limits::maximum_experience - gain) + gain;
       operations_->record_change(token, {++account->version, ProfileChange::Kind::defeat, type,
                                          rarity, increment, account->score});
     }
     return;
   }
   Transaction transaction(db_);
+  std::uint32_t experience_multiplier = 1;
+  {
+    Statement mult(db_, "SELECT experience_multiplier FROM world_settings WHERE id=1");
+    if (mult.step() == SQLITE_ROW) {
+      experience_multiplier = static_cast<std::uint32_t>(
+          std::max<std::int64_t>(1, sqlite3_column_int64(mult.value, 0)));
+    }
+  }
   std::set<std::string> staged;
   std::vector<std::pair<const std::string*, ProfileChange>> changes;
   Statement current(db_, "SELECT version,experience FROM profiles WHERE account=?1");
@@ -212,18 +223,28 @@ void Guests::record_mob_defeats(std::span<const DefeatReward> rewards) {
       std::lock_guard guard(operations_->mutex);
       if (operations_->defeats.contains(key) || !staged.insert(key).second) continue;
     }
+    current.bind(1, token);
+    if (current.step() != SQLITE_ROW) {
+      check(sqlite3_reset(current.value), db_);
+      continue;
+    }
+    const auto existing_experience = sqlite3_column_int64(current.value, 1);
+    check(sqlite3_reset(current.value), db_);
+    const auto awarded = core::mob_defeat_experience(
+        existing_experience, rarity, experience, experience_multiplier,
+        limits::maximum_experience);
     run(db_,
         "INSERT INTO mob_defeats(account,type,rarity,count) VALUES(?1,?2,?3,1) "
         "ON CONFLICT(account,type,rarity) DO UPDATE SET count=count+1 "
         "WHERE count<4294967295",
         token, type, rarity);
     const auto increment = sqlite3_changes(db_);
-    if (increment || experience != 0) {
+    if (increment || awarded != 0) {
       run(db_,
           "UPDATE profiles SET version=version+1, "
           "experience=MIN(experience,?3)+?2 WHERE account=?1 "
           "AND version<9223372036854775807",
-          token, experience, limits::maximum_experience - experience);
+          token, awarded, limits::maximum_experience - awarded);
       if (sqlite3_changes(db_) != 1) {
         throw std::runtime_error("Mob defeat profile version exhausted");
       }

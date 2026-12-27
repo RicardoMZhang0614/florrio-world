@@ -578,6 +578,7 @@ AccountResponse handle_admin_request(std::string_view method, std::string_view t
                   ",\"cancelMarkConfinement\":" +
                   (settings.cancel_mark_confinement ? "true" : "false") +
                   ",\"baseDropMultiplier\":" + std::to_string(settings.base_drop_multiplier) +
+                  ",\"experienceMultiplier\":" + std::to_string(settings.experience_multiplier) +
                   ",\"superSpawnCooldownSeconds\":" +
                   std::to_string(settings.super_spawn_cooldown_seconds) +
                   ",\"superSpawnCooldowns\":" + cooldowns_json(settings.super_spawn_cooldowns) +
@@ -1370,6 +1371,7 @@ AccountResponse handle_admin_request(std::string_view method, std::string_view t
       if (input.find("forgeMinSeconds") || input.find("forgeMaxSeconds")) {
         cooldown = {input.at("forgeMinSeconds").as_integer(), input.at("forgeMaxSeconds").as_integer()};
       }
+      const auto* experience_multiplier = input.find("experienceMultiplier");
       const auto result = guests.admin_update_settings(
           actor, version, input.at("allowGuests").as_bool(),
           input.at("baseDropMultiplier").as_integer(),
@@ -1381,7 +1383,8 @@ AccountResponse handle_admin_request(std::string_view method, std::string_view t
           daily_login_stars ? std::optional(daily_login_stars->as_integer()) : std::nullopt,
           cancel_mark_confinement ? std::optional(cancel_mark_confinement->as_bool())
                                   : std::nullopt,
-          fixed_cooldowns, shop);
+          fixed_cooldowns, shop,
+          experience_multiplier ? std::optional(experience_multiplier->as_integer()) : std::nullopt);
       if (result.committed && (super_seconds || overrides)) sessions.reload_super_spawn_cooldowns();
       if (result.committed && (area_per_mob || area_overrides)) sessions.reload_spawn_area_settings();
       if (result.committed && cancel_mark_confinement) sessions.configure_marks();

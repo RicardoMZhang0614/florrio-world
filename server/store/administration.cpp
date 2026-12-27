@@ -1,5 +1,6 @@
 #include "store/guests.hpp"
 
+#include "core/experience_rules.hpp"
 #include "core/id.hpp"
 #include "core/json.hpp"
 #include "core/level_stats.hpp"
@@ -517,7 +518,7 @@ WorldSettings Guests::world_settings(bool include_lists) const {
       "SELECT version,allow_guests,base_drop_multiplier,squad_level_limit,"
       "initial_level,forge_min_seconds,forge_max_seconds,super_spawn_cooldown_seconds,area_per_mob,daily_login_stars,"
       "cancel_mark_confinement,shop_legendary_count,shop_mythic_count,"
-      "shop_ultra_count,shop_super_count,shop_refresh_seconds "
+      "shop_ultra_count,shop_super_count,shop_refresh_seconds,experience_multiplier "
       "FROM world_settings WHERE id=1");
   if (query.step() != SQLITE_ROW) {
     throw std::runtime_error("Missing world settings");
@@ -525,6 +526,7 @@ WorldSettings Guests::world_settings(bool include_lists) const {
   WorldSettings result{static_cast<std::uint64_t>(sqlite3_column_int64(query.value, 0)),
                        sqlite3_column_int(query.value, 1) != 0,
                        static_cast<std::uint32_t>(sqlite3_column_int64(query.value, 2)),
+                       static_cast<std::uint32_t>(sqlite3_column_int64(query.value, 16)),
                        {},
                        static_cast<std::uint32_t>(sqlite3_column_int64(query.value, 3)),
                        static_cast<std::uint32_t>(sqlite3_column_int64(query.value, 4)),
@@ -576,7 +578,8 @@ AdminResult Guests::admin_update_settings(
     const std::optional<std::map<std::string, std::uint32_t>>& area_per_mob_overrides,
     std::optional<std::int64_t> daily_login_stars, std::optional<bool> cancel_mark_confinement,
     const std::optional<std::map<std::uint32_t, std::uint32_t>>& fixed_cooldowns,
-    const std::optional<ShopSettings>& shop) {
+    const std::optional<ShopSettings>& shop,
+    std::optional<std::int64_t> experience_multiplier) {
   if (memory_) return {false, "unavailable-in-rift"};
   std::lock_guard lock(mutex_);
   Transaction transaction(db_);
@@ -599,6 +602,11 @@ AdminResult Guests::admin_update_settings(
   if (base_drop_multiplier < 1 ||
       base_drop_multiplier > std::numeric_limits<std::uint32_t>::max()) {
     return {false, "invalid-drop-multiplier"};
+  }
+  if (experience_multiplier &&
+      (*experience_multiplier < 1 ||
+       *experience_multiplier > static_cast<std::int64_t>(core::maximum_experience_multiplier))) {
+    return {false, "invalid-experience-multiplier"};
   }
   if (daily_login_stars && (*daily_login_stars < 0 ||
                            *daily_login_stars > std::numeric_limits<std::uint32_t>::max())) {
@@ -655,6 +663,7 @@ AdminResult Guests::admin_update_settings(
       "area_per_mob=CASE WHEN ?9<0 THEN area_per_mob ELSE ?9 END,"
       "daily_login_stars=CASE WHEN ?10<0 THEN daily_login_stars ELSE ?10 END,"
       "cancel_mark_confinement=CASE WHEN ?11<0 THEN cancel_mark_confinement ELSE ?11 END,"
+      "experience_multiplier=CASE WHEN ?12<0 THEN experience_multiplier ELSE ?12 END,"
       "version=version+1 WHERE id=1 "
       "AND version=?3 AND version<9223372036854775807",
       allow_guests, base_drop_multiplier, static_cast<std::int64_t>(version),
@@ -663,7 +672,8 @@ AdminResult Guests::admin_update_settings(
       forge_cooldown ? forge_cooldown->max_seconds : -1,
       super_spawn_cooldown_seconds.value_or(-1), area_per_mob.value_or(-1),
       daily_login_stars.value_or(-1),
-      cancel_mark_confinement ? static_cast<int>(*cancel_mark_confinement) : -1);
+      cancel_mark_confinement ? static_cast<int>(*cancel_mark_confinement) : -1,
+      experience_multiplier.value_or(-1));
   if (sqlite3_changes(db_) != 1) {
     return {false, "version-conflict"};
   }
@@ -708,8 +718,9 @@ AdminResult Guests::admin_update_settings(
       run(db_, "INSERT INTO bug_reward_pool(type,rarity) VALUES(?1,?2)", item.type, item.rarity);
     }
   }
-  std::string summary = "更新全局设置（掉落倍率 ×" + std::to_string(base_drop_multiplier) +
-                        "，游客=" + (allow_guests ? "允许" : "禁止");
+  std::string summary = "更新全局设置（掉落倍率 ×" + std::to_string(base_drop_multiplier);
+  if (experience_multiplier) summary += "，经验倍率 ×" + std::to_string(*experience_multiplier);
+  summary += "，游客=" + std::string(allow_guests ? "允许" : "禁止");
   if (area_per_mob) summary += "，刷怪面积=" + std::to_string(*area_per_mob);
   if (shop) {
     summary += "，商店L/M/U/S=" + std::to_string(shop->rarity_counts[0]) + "/" +

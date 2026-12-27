@@ -4,6 +4,7 @@
 #include "store/account_queries.hpp"
 #include "store/operations.hpp"
 #include "store/sqlite.hpp"
+#include "core/experience_rules.hpp"
 #include "core/level_stats.hpp"
 #include "core/npc_rules.hpp"
 #include "core/plinko.hpp"
@@ -106,6 +107,10 @@ bool valid_npc_time(double now) {
 
 NpcStatus read_npc_status(sqlite3* db, const std::string& token, double now) {
   NpcStatus result;
+  Statement profile(db, "SELECT experience FROM profiles WHERE account=?1", token);
+  const auto experience =
+      profile.step() == SQLITE_ROW ? sqlite3_column_int64(profile.value, 0) : 0;
+  const double half_life = core::crystal_half_life_for(experience);
   Statement status(db,
                    "SELECT trade_ready_at,oracle_ready_at,crystal_debt,crystal_updated_at "
                    "FROM npc_accounts WHERE account=?1",
@@ -117,12 +122,9 @@ NpcStatus read_npc_status(sqlite3* db, const std::string& token, double now) {
     result.crystal_updated_at = sqlite3_column_double(status.value, 3);
     const auto elapsed = std::max(0.0, now - result.crystal_updated_at);
     result.crystal_decayed_debt = static_cast<std::int64_t>(
-        result.crystal_debt * std::exp2(-elapsed / core::crystal_recharge_half_life));
+        result.crystal_debt * std::exp2(-elapsed / half_life));
   }
-  Statement profile(db, "SELECT experience FROM profiles WHERE account=?1", token);
-  const auto experience =
-      profile.step() == SQLITE_ROW ? sqlite3_column_int64(profile.value, 0) : 0;
-  result.crystal_capacity = std::max<std::int64_t>(1, (experience - result.crystal_decayed_debt) / 20);
+  result.crystal_capacity = core::crystal_capacity_for(experience, result.crystal_decayed_debt);
   result.crystal_energy = std::clamp(
       static_cast<double>(result.crystal_capacity - result.crystal_decayed_debt) /
           result.crystal_capacity,
@@ -1171,15 +1173,10 @@ NpcResult Guests::absorb(const std::string& token, const std::string& key,
     return reject_npc("invalid-absorb");
   std::map<std::pair<std::uint32_t, int>, std::int64_t> materials;
   std::uint64_t selected{};
-  std::int64_t gain{};
   for (const auto& item : items) {
     if (!core::absorbable_petal(item.type, item.rarity) || item.count <= 0 ||
         item.count > std::numeric_limits<std::uint32_t>::max())
       return reject_npc("invalid-absorb");
-    const auto unit = core::absorb_experience[static_cast<std::size_t>(item.rarity)];
-    if (item.count > (limits::maximum_experience - gain) / unit)
-      return reject_npc("experience-overflow");
-    gain += unit * item.count;
     selected += static_cast<std::uint64_t>(item.count);
     if (selected > std::numeric_limits<std::uint32_t>::max())
       return reject_npc("invalid-absorb");
@@ -1195,9 +1192,27 @@ NpcResult Guests::absorb(const std::string& token, const std::string& key,
   Statement profile(db_, "SELECT experience FROM profiles WHERE account=?1", token);
   if (profile.step() != SQLITE_ROW) return reject_npc("unknown-account");
   const auto experience = sqlite3_column_int64(profile.value, 0);
-  if (gain > limits::maximum_experience - experience) return reject_npc("experience-overflow");
+  std::uint32_t experience_multiplier = 1;
+  {
+    Statement mult(db_, "SELECT experience_multiplier FROM world_settings WHERE id=1");
+    if (mult.step() == SQLITE_ROW) {
+      experience_multiplier = static_cast<std::uint32_t>(
+          std::max<std::int64_t>(1, sqlite3_column_int64(mult.value, 0)));
+    }
+  }
+  std::int64_t unscaled_gain{};
+  for (const auto& [item, count] : materials) {
+    const auto unit = core::crystal_unit_experience(experience, item.second);
+    if (unit <= 0 || count > (limits::maximum_experience - unscaled_gain) / unit)
+      return reject_npc("experience-overflow");
+    unscaled_gain += unit * count;
+  }
+  const auto factor = static_cast<std::int64_t>(experience_multiplier);
+  if (unscaled_gain > (limits::maximum_experience - experience) / factor)
+    return reject_npc("experience-overflow");
+  const auto gain = unscaled_gain * factor;
   const auto status = read_npc_status(db_, token, now);
-  if (gain > status.crystal_capacity - status.crystal_decayed_debt)
+  if (unscaled_gain > status.crystal_capacity - status.crystal_decayed_debt)
     return reject_npc("insufficient-crystal-energy");
   for (const auto& [item, count] : materials) {
     if (free_materials(db_, token, item.first, item.second) < count)
@@ -1211,7 +1226,8 @@ NpcResult Guests::absorb(const std::string& token, const std::string& key,
       "INSERT INTO npc_accounts(account,crystal_debt,crystal_updated_at) VALUES(?1,?2,?3) "
       "ON CONFLICT(account) DO UPDATE SET crystal_debt=excluded.crystal_debt,"
       "crystal_updated_at=excluded.crystal_updated_at",
-      token, status.crystal_decayed_debt + gain, std::max(now, status.crystal_updated_at));
+      token, status.crystal_decayed_debt + unscaled_gain,
+      std::max(now, status.crystal_updated_at));
   NpcResult result;
   result.success = true;
   result.consumed = static_cast<std::uint32_t>(selected);

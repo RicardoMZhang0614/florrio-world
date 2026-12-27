@@ -86,7 +86,7 @@ struct MobDefeat {
   Mob kind;
   Rarity rarity;
   std::string key;
-  std::uint32_t experience;
+  std::uint64_t experience;
 };
 
 struct HelScoreEntry {

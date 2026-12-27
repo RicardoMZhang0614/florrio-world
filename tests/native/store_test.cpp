@@ -1,3 +1,4 @@
+#include "core/level_stats.hpp"
 #include "store/guests.hpp"
 #include "legacy_pickups.hpp"
 
@@ -138,8 +139,8 @@ void identities_and_restart(const std::filesystem::path& path) {
             "A restart restores the full inventory without old pickup animations or claims");
   }
   Database inspect(path);
-  require(inspect.scalar("PRAGMA user_version") == 47 &&
-              inspect.scalar("SELECT count(*) FROM schema_migrations") == 47 &&
+  require(inspect.scalar("PRAGMA user_version") == 48 &&
+              inspect.scalar("SELECT count(*) FROM schema_migrations") == 48 &&
               inspect.scalar(operation_tables) == 0,
           "Pickup claims and notices must stay out of the save");
 }
@@ -184,8 +185,8 @@ void retire_operation_tables(const std::filesystem::path& path) {
       "DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=31; PRAGMA user_version=30;");
   for (int attempt = 0; attempt < 2; ++attempt) {
     Guests migrated(path);
-    require(control.scalar("PRAGMA user_version") == 47 &&
-                control.scalar("SELECT count(*) FROM schema_migrations") == 47 &&
+    require(control.scalar("PRAGMA user_version") == 48 &&
+                control.scalar("SELECT count(*) FROM schema_migrations") == 48 &&
                 control.scalar(operation_tables) == 0 &&
                 control.scalar("SELECT count(*) FROM pragma_foreign_key_check") == 0,
             "Migration retires all five tables, their indexes and triggers exactly once");
@@ -771,6 +772,38 @@ void mob_experience(const std::filesystem::path& path) {
   require(guests.experience(account) == 9'223'372'036'854'775'807LL &&
               guests.mob_defeats(account).front().count == 4,
           "XP must saturate cleanly at INT64_MAX while Gallery credits continue");
+
+  // Verify Lv 200+ percentage mob defeat XP and global experience multiplier.
+  const auto hl = guests.identify("").token;
+  const auto lv200 = florr::core::level_experience_thresholds[199];
+  const auto lv201 = florr::core::level_experience_thresholds[200];
+  const auto span200 = lv201 - lv200;
+  const std::string reset_lv200 =
+      "UPDATE profiles SET experience=" + std::to_string(lv200) + " WHERE account='" + hl + "'";
+  control.execute("UPDATE guests SET is_admin=1");
+  control.execute(reset_lv200.c_str());
+  guests.record_mob_defeat(hl, "hl-ultra", 1, 6, 100);
+  require(guests.experience(hl) == lv200 + span200 / 2000,
+          "Lv 200+ Ultra defeat must grant 0.05% of the current level span");
+  control.execute(reset_lv200.c_str());
+  guests.record_mob_defeat(hl, "hl-super", 1, 7, 100);
+  require(guests.experience(hl) == lv200 + span200 / 50,
+          "Lv 200+ Super defeat must grant 2% of the current level span");
+  control.execute(reset_lv200.c_str());
+  guests.record_mob_defeat(hl, "hl-eternal", 1, 8, 100);
+  require(guests.experience(hl) == lv200 + (span200 / 100) * 15,
+          "Lv 200+ Eternal defeat must grant 15% of the current level span");
+  require(guests.admin_update_settings(hl, guests.world_settings().version, true, 1,
+                                       std::nullopt, std::nullopt, std::nullopt, std::nullopt,
+                                       std::nullopt, std::nullopt, std::nullopt, std::nullopt,
+                                       std::nullopt, std::nullopt, std::nullopt, std::nullopt, 4)
+              .committed &&
+              guests.world_settings().experience_multiplier == 4,
+          "Global experience multiplier must persist");
+  control.execute(reset_lv200.c_str());
+  guests.record_mob_defeat(hl, "hl-eternal-4x", 1, 8, 100);
+  require(guests.experience(hl) == lv200 + (span200 / 100) * 15 * 4,
+          "Global experience multiplier must scale high-level mob defeat XP");
 }
 void permanent_nickname(const std::filesystem::path& path) {
   florr::store::Guests guests(path);
@@ -1132,7 +1165,7 @@ void native_preferences_migration(const std::filesystem::path& path) {
               migrated.settings(token).hide_other_petals,
           "Schema 22 upgrades preserve old preferences and enable raw native settings");
   Database inspect(path);
-  require(inspect.scalar("PRAGMA user_version") == 47 &&
+  require(inspect.scalar("PRAGMA user_version") == 48 &&
               inspect.scalar("SELECT count(*) FROM schema_migrations WHERE version=23") == 1,
           "Native settings migration commits its version and checksum once");
 }
@@ -1178,7 +1211,7 @@ void visited_maps_migration(const std::filesystem::path& path) {
               migrated.settings(token).loadouts.empty(),
           "Schema 9 migration restores Garden and the current/checkpoint maps without inventing presets");
   Database inspect(path);
-  require(inspect.scalar("PRAGMA user_version") == 47 &&
+  require(inspect.scalar("PRAGMA user_version") == 48 &&
               inspect.scalar("SELECT count(*) FROM schema_migrations WHERE version=10") == 1,
           "Map and saved-loadout migration commits its schema version and checksum once");
 }

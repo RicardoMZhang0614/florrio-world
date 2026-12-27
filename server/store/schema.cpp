@@ -497,6 +497,10 @@ constexpr const char* migrations[] = {
     "FROM world_settings;"
     "DROP TABLE world_settings;"
     "ALTER TABLE world_settings_new RENAME TO world_settings;",
+
+    // Version 48: configurable global experience multiplier for mob defeats and crystal absorption.
+    "ALTER TABLE world_settings ADD COLUMN experience_multiplier INTEGER NOT NULL DEFAULT 1 "
+    "CHECK(typeof(experience_multiplier)='integer' AND experience_multiplier BETWEEN 1 AND 10000);",
 };
 constexpr int latest_schema = static_cast<int>(std::size(migrations));
 

@@ -1,3 +1,4 @@
+#include "core/experience_rules.hpp"
 #include "core/npc_rules.hpp"
 #include "store/guests.hpp"
 
@@ -139,6 +140,61 @@ void absorption(const std::filesystem::path& path) {
   }
   require(failed && count(guests, account, 5, 0) == 751 && guests.experience(account) == 10500,
           "Absorption failure must roll back material, XP, energy and request receipt together");
+}
+
+void high_level_crystal_boost(const std::filesystem::path& path) {
+  store::Guests guests(path);
+  const auto account = guests.identify("").token;
+  Database fixture(path);
+  const auto lv200 = core::level_experience_thresholds[199];
+  const auto lv201 = core::level_experience_thresholds[200];
+  const auto span200 = lv201 - lv200;
+  fixture.execute("UPDATE guests SET is_admin=1");
+  fixture.execute("UPDATE profiles SET experience=" + std::to_string(lv200));
+  require(guests.pickup(account, "super-rose", 5, 7, 100).committed &&
+              guests.pickup(account, "ultra-rose", 5, 6, 50).committed,
+          "Cannot seed high-level crystal petals");
+  const auto before = guests.npc_status(account, 1000);
+  require(before.crystal_capacity == lv200 / 4 && before.crystal_energy == 1.0,
+          "Lv 200+ crystal capacity must expand to 25% of total experience");
+  const auto super_unit = core::crystal_unit_experience(lv200, 7);
+  const auto ultra_unit = core::crystal_unit_experience(lv200, 6);
+  require(super_unit == (span200 / 100) * 6 && ultra_unit == (span200 / 1000) * 3,
+          "Lv 200+ crystal petal XP must scale proportionally to the current level span");
+  const auto first = guests.absorb(account, "hl-super", {{5, 7, 10}}, 1000);
+  require(first.committed && first.experience_gained == super_unit * 10 &&
+              guests.experience(account) == lv200 + super_unit * 10,
+          "Absorbing 10 Super petals at Lv 200 must award 60% of Lv 200->201 XP");
+  const auto after = guests.npc_status(account, 1000);
+  require(after.crystal_debt == super_unit * 10 && after.crystal_energy > 0.7 &&
+              after.crystal_energy < 0.8,
+          "Expanded Lv 200+ crystal capacity must retain substantial remaining energy");
+  const auto recharged =
+      guests.npc_status(account, 1000 + core::high_level_crystal_recharge_half_life);
+  require(recharged.crystal_decayed_debt == (super_unit * 10) / 2,
+          "Lv 200+ crystal debt must decay with the accelerated 2-hour half-life");
+  // Verify projected client debt reproduces the exact server energy under client's 0.05 formula.
+  const auto client_debt =
+      core::project_client_crystal_debt(guests.experience(account), after.crystal_energy);
+  const double client_cap =
+      0.05 * static_cast<double>(guests.experience(account) - client_debt);
+  const double client_energy =
+      (client_cap - static_cast<double>(client_debt)) / client_cap;
+  require(std::abs(client_energy - after.crystal_energy) < 1e-6,
+          "Projected client crystal debt must match server remaining energy");
+  // Verify global experience_multiplier multiplies crystal XP without inflating debt.
+  require(guests.admin_update_settings(account, guests.world_settings().version, true, 1,
+                                       std::nullopt, std::nullopt, std::nullopt, std::nullopt,
+                                       std::nullopt, std::nullopt, std::nullopt, std::nullopt,
+                                       std::nullopt, std::nullopt, std::nullopt, std::nullopt, 5)
+              .committed,
+          "Cannot set experience multiplier for crystal test");
+  const auto before_mult = guests.experience(account);
+  const auto mult_unit = core::crystal_unit_experience(before_mult, 6);
+  const auto boosted = guests.absorb(account, "hl-ultra-5x", {{5, 6, 10}}, 1000);
+  require(boosted.committed && boosted.experience_gained == mult_unit * 10 * 5 &&
+              guests.npc_status(account, 1000).crystal_debt == super_unit * 10 + mult_unit * 10,
+          "Global experience multiplier must boost crystal XP without prematurely exhausting energy");
 }
 
 void assembling(const std::filesystem::path& path) {
@@ -399,6 +455,7 @@ int main() {
     TemporaryDirectory temporary;
     timed_exchange(temporary.path / "exchange.sqlite");
     absorption(temporary.path / "absorb.sqlite");
+    high_level_crystal_boost(temporary.path / "absorb-high-level.sqlite");
     assembling(temporary.path / "assembler.sqlite");
     forged_ownership(temporary.path / "forge.sqlite");
     forge_cooldowns(temporary.path / "cooldowns.sqlite");

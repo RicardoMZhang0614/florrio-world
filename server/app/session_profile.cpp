@@ -2,6 +2,7 @@
 #include "app/session_profile.hpp"
 #include "app/world_router.hpp"
 #include "app/world_projection.hpp"
+#include "core/experience_rules.hpp"
 #include "core/hash.hpp"
 #include "core/npc_rules.hpp"
 #include "wire/combat_projection.hpp"
@@ -119,8 +120,8 @@ wire::GuestProfile load_profile(store::Guests& guests, const LogicalSession& sta
   const auto hel_until = guests.hel_until(state.identity);
   if (hel_until > 0) result.hel_until = hel_until;
   const core::SystemWallClock clock;
-  const auto npc = guests.npc_status(
-      state.identity, static_cast<double>(clock.unix_milliseconds()) / 1000);
+  const double npc_now = now >= 0 ? now : static_cast<double>(clock.unix_milliseconds()) / 1000;
+  const auto npc = guests.npc_status(state.identity, npc_now);
   if (npc.trade_ready_at > 0) {
     result.trader_used_at = npc.trade_ready_at - core::trader_cooldown;
   }
@@ -128,8 +129,19 @@ wire::GuestProfile load_profile(store::Guests& guests, const LogicalSession& sta
     result.oracle_used_at = npc.oracle_ready_at - core::oracle_cooldown;
   }
   if (npc.crystal_updated_at > 0) {
-    result.crystal_energy_at = npc.crystal_updated_at;
-    result.crystal_energy_spent = npc.crystal_debt;
+    if (core::uses_boosted_crystal(result.experience)) {
+      if (npc.crystal_decayed_debt > 0) {
+        result.crystal_energy_at = npc_now;
+        result.crystal_energy_spent =
+            core::project_client_crystal_debt(result.experience, npc.crystal_energy);
+      } else {
+        result.crystal_energy_at = npc.crystal_updated_at;
+        result.crystal_energy_spent = 0;
+      }
+    } else {
+      result.crystal_energy_at = npc.crystal_updated_at;
+      result.crystal_energy_spent = npc.crystal_debt;
+    }
   }
   for (const auto id : guests.talents(state.identity)) {
     result.talents.at(id / 8) |= static_cast<std::uint8_t>(1u << (id % 8));

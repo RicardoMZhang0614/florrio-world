@@ -42,19 +42,27 @@ inline bool swept_overlap(core::Vec2 from, core::Vec2 to, core::Vec2 target_from
 }
 
 // Sparse catalog rows use a rarity-based minimum and the nearest lower reward.
-inline std::uint32_t mob_experience(const MobDefinition& mob, Rarity rarity) {
+inline std::uint64_t mob_experience(const MobDefinition& mob, Rarity rarity) {
   if (mob.role != MobRole::mob && mob.role != MobRole::boss) return 0;
   const auto to_experience = [](double value) {
-    return static_cast<std::uint32_t>(std::clamp(
-        value, 0.0, static_cast<double>(std::numeric_limits<std::uint32_t>::max())));
+    if (!std::isfinite(value) || value <= 0.0) return std::uint64_t{0};
+    constexpr double ceiling = static_cast<double>(std::numeric_limits<std::int64_t>::max());
+    return static_cast<std::uint64_t>(std::min(value, ceiling));
   };
   const auto& row = mob.rarities[rarity];
   if (row && row->exp) return to_experience(*row->exp);
   if (rarity == Rarity::unique) return mob_experience(mob, Rarity::eternal);
-  const auto minimum = std::uint32_t{1} << client_rarity(rarity);
+  const auto minimum = std::uint64_t{1} << client_rarity(rarity);
   for (auto index = client_rarity(rarity); index > 0; --index) {
     const auto& lower = mob.rarities[*rarity_from_client(index - 1)];
-    if (lower && lower->exp) return std::max(minimum, to_experience(*lower->exp));
+    if (lower && lower->exp) {
+      const auto base = std::max(minimum, to_experience(*lower->exp));
+      if (rarity == Rarity::eternal) {
+        constexpr auto cap = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+        return base > cap / 50 ? cap : base * 50;
+      }
+      return base;
+    }
   }
   return minimum;
 }
